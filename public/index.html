@@ -562,6 +562,17 @@ body.baby .prow.none { border-color: #e6d9f5; }
     <div class="chart-wrap" id="chart"><p class="empty">Loading your rounds…</p></div>
   </section>
 
+  <section class="app-only card" aria-label="Plus/minus">
+    <div class="card-head">
+      <h2 class="ic-trend" data-baby="Over Or Under? 🎈" data-agent="Deviation from target">Plus/minus</h2>
+      <div class="seg" role="group" aria-label="Plus/minus rounds">
+        <button type="button" id="pm18" aria-pressed="true">18 holes</button>
+        <button type="button" id="pm9" aria-pressed="false">9 holes</button>
+      </div>
+    </div>
+    <div class="chart-wrap" id="pmChart"><p class="empty">Loading your rounds…</p></div>
+  </section>
+
   <section class="app-only card" aria-label="Hole scoring">
     <div class="card-head"><h2 class="ic-flag" data-baby="Boo-Boos Per Hole 🩹" data-agent="Target elimination report">Hole scoring</h2><span class="meta" id="mixSub"></span></div>
     <div id="mix"><p class="empty">Log rounds with hole scores and par to see your birdies, pars and bogeys.</p></div>
@@ -744,6 +755,8 @@ body.baby .prow.none { border-color: #e6d9f5; }
   $("holes9").addEventListener("click", () => { setFormHoles(9); fillFromCourse(); });
   $("chart18").addEventListener("click", () => { chartHoles = 18; chartChosen = true; render(); });
   $("chart9").addEventListener("click", () => { chartHoles = 9; chartChosen = true; render(); });
+  $("pm18").addEventListener("click", () => { chartHoles = 18; chartChosen = true; render(); });
+  $("pm9").addEventListener("click", () => { chartHoles = 9; chartChosen = true; render(); });
 
   // ---------- helpers ----------
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -802,7 +815,9 @@ body.baby .prow.none { border-color: #e6d9f5; }
       chartHoles = n9 > n18 ? 9 : 18;
     }
     setSeg("chart18", "chart9", chartHoles === 18);
+    setSeg("pm18", "pm9", chartHoles === 18);
     renderChart(rs.filter(r => holesOf(r) === chartHoles).reverse());
+    renderPlusMinus(rs.filter(r => holesOf(r) === chartHoles).reverse());
     renderMix(rs);
     renderRecords(rs);
     renderRounds(rs);
@@ -841,6 +856,54 @@ body.baby .prow.none { border-color: #e6d9f5; }
       <circle cx="${x(lastI)}" cy="${y(s[lastI])}" r="5.5" fill="var(--accent)"/>
       <text x="${L}" y="${H - 8}" font-size="12" fill="var(--muted)" font-family="Manrope, sans-serif">${esc(shortDate(rs[0].date))}</text>
       <text x="${W - R}" y="${H - 8}" text-anchor="end" font-size="12" fill="var(--muted)" font-family="Manrope, sans-serif">${esc(shortDate(rs[lastI].date))}</text>
+    </svg>`;
+  }
+
+  // Total par for a round: its own pars, else the saved course's pars. Null when any hole's par is missing.
+  function parTotal(r) {
+    const n = holesOf(r);
+    const full = (a) => Array.isArray(a) && a.length >= n && a.slice(0, n).every(Number.isFinite);
+    let p = full(r.pars) ? r.pars : null;
+    if (!p) {
+      const c = courses.find(c => c.name.trim().toLowerCase() === r.course.trim().toLowerCase() && (c.holes === 9 ? 9 : 18) === n && full(c.pars));
+      p = c ? c.pars : null;
+    }
+    return p ? p.slice(0, n).reduce((a, v) => a + v, 0) : null;
+  }
+  const fmtPM = (v) => (v > 0 ? "+" + v : v < 0 ? "−" + Math.abs(v) : "E");
+
+  function renderPlusMinus(all) {
+    const el = $("pmChart");
+    const rs = all.map(r => ({ r, d: (() => { const p = parTotal(r); return p == null ? null : r.score - p; })() })).filter(x => x.d != null);
+    if (rs.length < 2) { el.innerHTML = `<p class="empty">${rs.length ? `Log one more ${chartHoles}-hole round with par to see your plus/minus.` : `No ${chartHoles}-hole rounds with par yet. Add par for each hole when you log a round.`}</p>`; return; }
+    const W = 600, H = 230, L = 36, R = 14, T = 14, B = 28;
+    const d = rs.map(x => x.d);
+    let lo = Math.min(0, Math.floor((Math.min(...d) - 1) / 5) * 5), hi = Math.max(0, Math.ceil((Math.max(...d) + 1) / 5) * 5);
+    if (hi - lo < 10) hi = lo + 10;
+    const step = (hi - lo) > 30 ? 10 : 5;
+    const slot = (W - L - R) / rs.length, bw = Math.max(1, Math.min(28, slot * 0.7));
+    const cx = (i) => L + slot * (i + 0.5);
+    const y = (v) => T + ((hi - v) * (H - T - B)) / (hi - lo);
+    let grid = "";
+    for (let v = lo; v <= hi; v += step) {
+      grid += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)" stroke-width="1"/>`;
+      grid += `<text x="${L - 6}" y="${y(v) + 4}" text-anchor="end" font-size="12" fill="var(--muted)" font-family="Manrope, sans-serif">${fmtPM(v)}</text>`;
+    }
+    const bars = rs.map(({ r, d: v }, i) => {
+      const top = v === 0 ? y(0) - 2.5 : Math.min(y(v), y(0)), h = v === 0 ? 5 : Math.max(2, Math.abs(y(v) - y(0)));
+      const col = v < 0 ? "var(--birdie)" : v === 0 ? "var(--par)" : "var(--double)";
+      return `<rect x="${(cx(i) - bw / 2).toFixed(1)}" y="${top.toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="${Math.min(3, bw / 3).toFixed(1)}" fill="${col}"><title>${esc(fmtDate(r.date))}: ${fmtPM(v)} (${r.score}) at ${esc(r.course)}</title></rect>`;
+    }).join("");
+    const mean = d.reduce((a, b) => a + b, 0) / d.length, last = rs.length - 1;
+    const meanTxt = (Math.round(mean * 10) / 10);
+    el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Score to par over time, ${rs.length} rounds, average ${fmtPM(meanTxt)}">
+      ${grid}
+      ${bars}
+      <line x1="${L}" x2="${W - R}" y1="${y(0)}" y2="${y(0)}" stroke="var(--muted)" stroke-width="1.5"/>
+      <line x1="${L}" x2="${W - R}" y1="${y(mean)}" y2="${y(mean)}" stroke="var(--muted)" stroke-dasharray="4 4" stroke-width="1"/>
+      <text x="${W - R}" y="${y(mean) - 5}" text-anchor="end" font-size="12" fill="var(--muted)" font-family="Manrope, sans-serif">avg ${fmtPM(meanTxt)}</text>
+      <text x="${L}" y="${H - 8}" font-size="12" fill="var(--muted)" font-family="Manrope, sans-serif">${esc(shortDate(rs[0].r.date))}</text>
+      <text x="${W - R}" y="${H - 8}" text-anchor="end" font-size="12" fill="var(--muted)" font-family="Manrope, sans-serif">${esc(shortDate(rs[last].r.date))}</text>
     </svg>`;
   }
 
